@@ -11,10 +11,9 @@ SteelSeries GG's local GameSense API.
 * Colors are compared, mixed and faded in OKLab, a color space built to match
   human vision, so hues stay true and fades look even.
 
-Main threads:   icons   -> where the visible desktop icons are
+Three threads:  icons   -> where the visible desktop icons are
                 capture -> screenshots -> target colors
                 sender  -> fades toward the target and talks to GG
-plus one for the built-in keyboard of a supported Legion laptop (legion_keyboard.py).
 
 Defaults are set for an Apex Pro TKL (18 key columns, per-key lighting).
 Full-size keyboard: --columns 22      Apex 3 and other zoned boards: --keyboard zoned
@@ -673,52 +672,6 @@ def sender_loop(a, shared, gs):
             shared.stop.wait(1)
 
 
-def laptop_loop(a, shared):
-    """Same colors and fade on a supported laptop's own keyboard. Separate from the
-    SteelSeries sender, so trouble with one keyboard never holds up the other."""
-    try:
-        from legion_keyboard import LegionKeyboard
-        kb = LegionKeyboard()
-    except Exception as e:
-        if a.laptop == "only":
-            log(f"Can't use the laptop keyboard: {e}")
-            shared.stop.set()
-        return                                                     # most PCs don't have one
-    log("Laptop keyboard found; lighting it too.")
-    fader, last, last_sent, last_check = Fader(a.fade), None, 0.0, 0.0
-    last_step, down = time.perf_counter(), False
-    while not shared.stop.is_set():
-        now = time.perf_counter()
-        try:
-            if kb is None:                                         # e.g. after sleep
-                kb, last = LegionKeyboard(), None
-            dt, last_step = min(now - last_step, 0.25), now
-            if shared.target is not None:
-                colors = np.rint(kb.fit(fader.step(shared.target, dt)) * 255).astype(int)
-                if last is None or (colors != last).any() or now - last_sent > 1.0:
-                    kb.send(colors)
-                    last, last_sent = colors, now
-                    if now - last_check > 2 and colors.max() > 60:
-                        last_check = now
-                        if kb.lost_control():
-                            kb.start()
-                            last = None
-                if down:
-                    log("Laptop keyboard is working again.")
-                    down = False
-            shared.stop.wait(max(1.0 / a.max_updates - (time.perf_counter() - now), 0.005))
-        except Exception as e:
-            if not down:
-                log(f"Laptop keyboard stopped answering ({e}); will keep trying.")
-                down = True
-            if kb:
-                kb.close()
-                kb = None
-            shared.stop.wait(3)
-    if kb:
-        kb.close()                                                 # back to its saved lighting
-
-
 # ---------------------------------------------------------------- start / stop
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel32.CreateMutexW.restype = kernel32.CreateEventW.restype = W.HANDLE
@@ -795,9 +748,6 @@ def parse_args(argv=None):
         help="most keyboard updates per second; slows down by itself if GG does (default 25)")
     add("--keyboard", choices=["perkey", "zoned", "both"], default="perkey",
         help="perkey = Apex Pro/7/5 style (default), zoned = Apex 3 style")
-    add("--laptop", choices=["auto", "off", "only"], default="auto",
-        help="built-in keyboard of a supported Legion laptop: auto = light it too if there is "
-             "one (default), off = leave it alone, only = just the laptop, no SteelSeries")
     add("--columns", type=int, default=18,
         help="key columns: 18 = TKL (default), 22 = full size with numpad")
     add("--monitor", type=int, default=1, help="monitor number (1 = primary)")
@@ -819,40 +769,29 @@ def main():
     kernel32.SetConsoleCtrlHandler(_console_event, True)
     mutex = become_only_copy(shared.stop)
 
-    started = time.perf_counter()
-    capture = threading.Thread(target=capture_loop, args=(a, shared), daemon=True)
-    laptop = threading.Thread(target=laptop_loop, args=(a, shared), daemon=True)
-    capture.start()
-    if a.laptop != "off":                        # doesn't need GG, so it needn't wait for it
-        laptop.start()
+    print("Connecting to SteelSeries GG...", flush=True)
+    gs, waiting = GameSense(a.keyboard), False
+    while not shared.stop.is_set() and not gs.connect():
+        if not waiting:
+            log("Can't reach SteelSeries GG yet. Start GG if it's closed; will keep trying.")
+            waiting = True
+        shared.stop.wait(3)
 
-    gs, sender = None, None
-    if a.laptop != "only":
-        print("Connecting to SteelSeries GG...", flush=True)
-        gs, waiting = GameSense(a.keyboard), False
-        while not shared.stop.is_set() and not gs.connect():
-            if not waiting:
-                log("Can't reach SteelSeries GG yet. Start GG if it's closed; will keep trying.")
-                waiting = True
-            shared.stop.wait(3)
-        if not shared.stop.is_set():
-            sender = threading.Thread(target=sender_loop, args=(a, shared, gs), daemon=True)
-            sender.start()
+    started = time.perf_counter()
+    threads = [threading.Thread(target=capture_loop, args=(a, shared), daemon=True),
+               threading.Thread(target=sender_loop, args=(a, shared, gs), daemon=True)]
     if not shared.stop.is_set():
+        for t in threads:
+            t.start()
         log(f"Started: {a.source}, {a.style}, {a.colors} colors.")
         print("Ctrl+C or close this window to stop.", flush=True)
-    while not shared.stop.wait(0.5):
-        pass
-
-    if laptop.ident:
-        laptop.join(1)                           # finish the last update, then hand back
-    rate = ""
-    if sender:
-        sender.join(2.5)
+        while not shared.stop.wait(0.5):
+            pass
+        threads[1].join(3.5)                     # finish the last update, then hand back
         gs.post("stop_game", {"game": GAME}, timeout=2)
-        rate = f" ({gs.sent / max(time.perf_counter() - started, 1e-3):.0f} keyboard updates/s)"
-    log(f"Stopped after {time.perf_counter() - started:.0f}s{rate}. "
-        "Keyboard returned to its normal lighting.")
+        secs = max(time.perf_counter() - started, 1e-3)
+        log(f"Stopped after {secs:.0f}s ({gs.sent / secs:.0f} keyboard updates/s). "
+            "Keyboard returned to its normal lighting.")
     kernel32.ReleaseMutex(W.HANDLE(mutex))
     done.set()
     os._exit(0)                                  # don't wait on Windows capture threads
