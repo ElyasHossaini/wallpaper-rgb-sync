@@ -51,7 +51,6 @@ SUB = 8                                 # sub-samples per key in each direction
 ZONE_COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 ZONE_NAMES = ["one", "two", "three", "four", "five", "six", "seven", "eight",
               "nine", "ten", "eleven", "twelve"]
-QUICK = 0.8                             # how much of the smoothing a real change skips
 DESKTOP_CLASSES = {"Progman", "WorkerW"}
 
 
@@ -441,13 +440,7 @@ class ColorEngine:
         else:
             diff = np.abs(lin_to_srgb(small[::2, ::2]) - lin_to_srgb(self.avg[::2, ::2])).max(-1)
             self.cut = float(np.average(diff, weights=valid[::2, ::2] + 1e-6)) > 0.18
-            # Sparkles cancel out over a large area, a real change doesn't: speed up for those.
-            gap = cv2.resize(((small - self.avg) * valid[:, :, None]).astype(np.float32), (4, 2),
-                             interpolation=cv2.INTER_AREA)
-            base = cv2.resize(self.avg.astype(np.float32), (4, 2), interpolation=cv2.INTER_AREA)
-            moved = float(np.abs(lin_to_srgb(base + gap) - lin_to_srgb(base)).max(-1).mean())
-            tau = self.a.settle * (1 - QUICK * float(smoothstep(moved, 0.02, 0.07)))
-            self.avg += (small - self.avg) * (1.0 if self.cut else self._alpha(tau))
+            self.avg += (small - self.avg) * (1.0 if self.cut else self._alpha(self.a.settle))
         return self.avg, valid
 
     def key_means(self, px, valid):
@@ -532,8 +525,7 @@ class ColorEngine:
                 d = [differ(pal[i], p) for p in self.pal]
                 j = int(np.argmin(d))
                 if d[j] < 0.12:
-                    tau = a.palette_settle * (1 - QUICK * float(smoothstep(d[j], 0.01, 0.05)))
-                    pal[i] = self.pal[j] + (pal[i] - self.pal[j]) * self._alpha(tau)
+                    pal[i] = self.pal[j] + (pal[i] - self.pal[j]) * self._alpha(a.palette_settle)
         self.pal = pal
         return pal, np.array([g[0] for g in groups])
 
@@ -569,7 +561,7 @@ class ColorEngine:
         toe = smoothstep(v, a.black_level * 0.4, a.black_level * 4)       # near-black fades to off
         if a.auto_bright:                                          # lift dark screens
             target = min(a.max_gain, max(1.0, 0.95 / max(float(np.percentile(v, 90)), 1e-3)))
-            self.gain += (target - self.gain) * (1.0 if self.cut else self._alpha(0.8))
+            self.gain += (target - self.gain) * (1.0 if self.cut else self._alpha(1.5))
         v = np.power(np.clip(v * self.gain, 0, 1), 1.0 / a.brightness) * toe
         return np.clip(v * tint * np.array(a.white_balance), 0, 1)
 
@@ -700,19 +692,17 @@ def laptop_loop(a, shared):
         try:
             if kb is None:                                         # e.g. after sleep
                 kb, last = LegionKeyboard(), None
-            if now - last_step > 5:                                # the PC was asleep
-                kb.start()
-                last = None
             dt, last_step = min(now - last_step, 0.25), now
             if shared.target is not None:
                 colors = np.rint(kb.fit(fader.step(shared.target, dt)) * 255).astype(int)
                 if last is None or (colors != last).any() or now - last_sent > 1.0:
-                    if last is not None and now - last_check > 2:
-                        last_check = now
-                        if kb.lost_control(last):
-                            kb.start()
                     kb.send(colors)
                     last, last_sent = colors, now
+                    if now - last_check > 2 and colors.max() > 60:
+                        last_check = now
+                        if kb.lost_control():
+                            kb.start()
+                            last = None
                 if down:
                     log("Laptop keyboard is working again.")
                     down = False
@@ -794,12 +784,12 @@ def parse_args(argv=None):
         help="how dark the screen must be for keys to fade to off (default 0.04)")
     add("--white-balance", type=float, nargs=3, default=[1.0, 1.0, 1.0], metavar=("R", "G", "B"),
         help="LED color correction, e.g. 1 0.85 0.8 if whites look blue/green")
-    add("--fade", "--smooth", dest="fade", type=float, default=0.5,
-        help="seconds to fade to a new color; 0 = instant (default 0.5)")
+    add("--fade", "--smooth", dest="fade", type=float, default=0.6,
+        help="seconds to fade to a new color; 0 = instant (default 0.6)")
     add("--settle", type=float, default=0.4,
         help="seconds of screen averaged together, hides quick flicker (default 0.4)")
-    add("--palette-settle", type=float, default=0.4,
-        help="seconds for a main color to drift to a new shade (default 0.4)")
+    add("--palette-settle", type=float, default=0.6,
+        help="seconds for a main color to drift to a new shade (default 0.6)")
     add("--fps", type=float, default=15, help="screenshots per second (default 15)")
     add("--max-updates", type=float, default=25,
         help="most keyboard updates per second; slows down by itself if GG does (default 25)")
