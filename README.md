@@ -7,6 +7,7 @@ Makes a SteelSeries keyboard glow with the main colors of your screen: your Wall
 - **Ignores desktop icons** when your desktop is showing.
 - **Fades smoothly**, and moves quickly when the scene really changes.
 - **Keeps going** if SteelSeries GG restarts or slows down.
+- **Lights a Legion S7 Gen 7 laptop's own keyboard too**, if you have one.
 
 It's a separate program, not a Wallpaper Engine plugin, and it works without Wallpaper Engine too.
 
@@ -57,6 +58,18 @@ To add options, right-click the `.bat` file, choose **Edit**, and put them befor
 python wallpaper_rgb_sync.py --columns 22 --fade 1 %*
 ```
 
+## Laptop keyboard
+
+The built-in per-key keyboard of the **Lenovo Legion S7 Gen 7** (tested on the 16IAH7) is found and lit automatically, with the same colors. Other laptops aren't supported.
+
+| Option | What it does |
+|---|---|
+| `--laptop auto` | Lights the laptop too, if it's supported (default) |
+| `--laptop off` | Leaves the laptop keyboard alone |
+| `--laptop only` | Lights just the laptop; SteelSeries GG isn't needed |
+
+It uses the keyboard's temporary live mode, so your saved lighting profiles aren't changed, and they come back when you close the program.
+
 ## Adjust the look
 
 | Option | Default | What it does |
@@ -82,14 +95,18 @@ To see every option, run `python wallpaper_rgb_sync.py --help`.
 - **"python is not recognized":** reinstall Python with **Add python.exe to PATH** ticked.
 - **Colors freeze during games:** Wallpaper Engine may be pausing the wallpaper. This only matters with `--source wallpaper`.
 - **Pale or pastel wallpapers look almost white:** this is a known weak spot, because LEDs wash out pale colors. Try `--saturation 2`.
+- **Laptop keyboard stuck on one color:** this can happen if the program was force-closed. Start it again, then close its window normally.
+- **Laptop keyboard stays dark:** its brightness may be turned all the way down. Turn it up the way you normally do.
 - **Anything else:** check `wallpaper_rgb_sync.log`, next to the script.
 
 ## How it works
 
 It takes about 15 screenshots a second, shrinks them, leaves out the desktop icons, and finds the main colors in OKLab, a color space modeled on human vision. It then fades the keys toward those colors through GameSense, the local interface built into SteelSeries GG.
 
+The Legion laptop keyboard is controlled directly over USB HID, using commands worked out by [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) and [Lenovo Legion Toolkit](https://github.com/BartoszCichecki/LenovoLegionToolkit).
+
 Screenshots stay in memory. They are never saved, and nothing is sent off your PC.
 
 ---
 
-This is an unofficial project, not affiliated with SteelSeries or Wallpaper Engine.
+This is an unofficial project, not affiliated with SteelSeries, Lenovo or Wallpaper Engine.
