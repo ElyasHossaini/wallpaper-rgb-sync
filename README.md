@@ -77,7 +77,7 @@ It uses the keyboard's temporary live mode, so your saved lighting profiles aren
 | `--colors` | 2 | How many main colors to use |
 | `--saturation` | 1.25 | Color strength; 1 is true to the screen |
 | `--brightness` | 1.2 | Lifts darker parts; 1 leaves them as they are |
-| `--fade` | 0.6 | Seconds to fade to a new color |
+| `--fade` | 0.5 | Seconds to fade to a new color |
 | `--settle` | 0.4 | Seconds of screen averaged together; higher is calmer |
 | `--blend` | 1.1 | How softly colors run into each other; 0 is sharp |
 | `--white-balance R G B` | 1 1 1 | Corrects the LEDs, for example `1 0.85 0.8` if whites look blue |

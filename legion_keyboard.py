@@ -8,6 +8,7 @@ The commands were worked out by the OpenRGB and Lenovo Legion Toolkit projects.
 """
 import ctypes as C
 import ctypes.wintypes as W
+import time
 
 import cv2
 import numpy as np
@@ -125,10 +126,12 @@ class LegionKeyboard:
 
     def _ask(self, op, *args):
         self._put([7, op, 0xC0, 3, *args])
-        r = self._get()
-        if r[1] != op:                                         # another program got in between
-            raise OSError("laptop keyboard gave an unexpected answer")
-        return r
+        for _ in range(12):                                    # it may repeat an older answer first
+            time.sleep(0.004)
+            r = self._get()
+            if r[1] == op and r[4:4 + len(args)] == bytes(args):
+                return r
+        raise OSError("laptop keyboard gave an unexpected answer")
 
     def start(self):
         self.profile = self._ask(PROFILE)[4]
@@ -147,11 +150,12 @@ class LegionKeyboard:
             data += (code & 255, code >> 8, r, g, b)
         self._put(data)
 
-    def lost_control(self):
-        """True if something (sleep, Fn+Space, Vantage) took the keyboard out of direct mode.
-        Call it right after sending something bright: outside direct mode it reports all black."""
+    def lost_control(self, colors):
+        """True if something (Fn+Space, Vantage) took the keyboard over. colors: the last ones
+        sent. Signs: another profile was picked, or it reports black though we sent bright."""
         r = np.frombuffer(self._get(), np.uint8)[4:]
-        return not r[:len(r) // 5 * 5].reshape(-1, 5)[:, 2:].any()
+        black = not r[:len(r) // 5 * 5].reshape(-1, 5)[:, 2:].any()
+        return (black and colors.max() > 60) or self._ask(PROFILE)[4] != self.profile
 
     def close(self):
         if not self.handle:
