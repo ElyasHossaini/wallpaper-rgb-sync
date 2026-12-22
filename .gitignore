@@ -1,0 +1,5 @@
+*.log
+*.log.old
+__pycache__/
+.venv/
+Other builds/
