@@ -687,7 +687,8 @@ def become_only_copy(stop):
         print("Another copy is running; replacing it...")
         kernel32.SetEvent(quit_event)
         if kernel32.WaitForSingleObject(mutex, 8000) not in (0, 0x80):
-            sys.exit("The other copy didn't close. Close its window and try again.")
+            log("The other copy didn't close, so this one won't start. Close it and try again.")
+            sys.exit(1)
     kernel32.ResetEvent(quit_event)
 
     def watch():
@@ -752,6 +753,8 @@ def parse_args(argv=None):
         help="key columns: 18 = TKL (default), 22 = full size with numpad")
     add("--monitor", type=int, default=1, help="monitor number (1 = primary)")
     add("--include-icons", action="store_true", help="don't remove desktop icons from the colors")
+    add("--hidden", action="store_true",
+        help="no window, just an icon near the clock (start it with pythonw)")
     add("--mirror", action="store_true", help="flip left/right")
     a = ap.parse_args(argv)
     a.colors = max(1, min(a.colors, 6))
@@ -768,6 +771,10 @@ def main():
     _console_event.stop, _console_event.done = shared.stop, done
     kernel32.SetConsoleCtrlHandler(_console_event, True)
     mutex = become_only_copy(shared.stop)
+    tray = None
+    if a.hidden:
+        from tray_icon import TrayIcon
+        tray = TrayIcon("Wallpaper RGB Sync", shared.stop, done, LOG_PATH, log)
 
     print("Connecting to SteelSeries GG...", flush=True)
     gs, waiting = GameSense(a.keyboard), False
@@ -792,10 +799,16 @@ def main():
         secs = max(time.perf_counter() - started, 1e-3)
         log(f"Stopped after {secs:.0f}s ({gs.sent / secs:.0f} keyboard updates/s). "
             "Keyboard returned to its normal lighting.")
+    if tray:
+        tray.thread.join(1)                      # take the icon away
     kernel32.ReleaseMutex(W.HANDLE(mutex))
     done.set()
     os._exit(0)                                  # don't wait on Windows capture threads
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:                       # without a window, the log is the only clue
+        log(f"Stopped by an error: {e!r}")
+        raise

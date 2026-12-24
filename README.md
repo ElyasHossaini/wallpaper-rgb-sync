@@ -37,9 +37,11 @@ Built and used on an **Apex Pro TKL Wireless** with Windows 11 and Python 3.11. 
 
 To stop, close the window or press Ctrl+C. The keyboard goes back to its normal lighting. Starting it again replaces the copy that's already running.
 
+**Without a window:** double-click **Start Hidden.bat** instead. A small icon appears near the clock (it may be behind the **^** arrow). Click it and choose **Stop** to turn the lights off. If nothing happens, use the normal `.bat` once to see what's wrong.
+
 **Desktop shortcut:** right-click the `.bat` file, then **Show more options > Send to > Desktop (create shortcut)**.
 
-**Start with Windows:** press Win+R, enter `shell:startup`, and put a shortcut to the `.bat` file in that folder.
+**Start with Windows:** press Win+R, enter `shell:startup`, and put a shortcut to **Start Hidden.bat** in that folder.
 
 ## Set it up for your keyboard
 
